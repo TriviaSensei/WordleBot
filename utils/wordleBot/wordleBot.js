@@ -8,6 +8,7 @@ const GameData = require('../../mvc/models/gameDataModel');
 const { v4: uuidV4 } = require('uuid');
 const {
 	Client,
+	ShardClientUtil,
 	Options,
 	IntentsBitField,
 	MessageFlags,
@@ -667,6 +668,18 @@ const getTimeStr = (ms) => {
 	return `${d}d ${h}h ${m}m ${s}s`;
 };
 
+//true if this shard process is responsible for the guild (always true when running without sharding)
+const isOnThisShard = (guildId) => {
+	if (!client.shard) return true;
+	try {
+		return client.shard.ids.includes(
+			ShardClientUtil.shardIdForGuildId(guildId, client.shard.count),
+		);
+	} catch (err) {
+		return false;
+	}
+};
+
 const sendMonthlyUpdate = async () => {
 	const currentDate = new Date();
 
@@ -701,7 +714,16 @@ const sendMonthlyUpdate = async () => {
 	}
 	//clear the monthly update timeout
 	monthlyUpdateTimeout = null;
-	const serverData = await Servers.find();
+	//every shard runs this timer, so each shard only messages the guilds that belong to it -
+	//otherwise each server would get one copy of the update per shard
+	const serverData = (
+		await Servers.find().select('guildId channelId').lean()
+	).filter((s) => isOnThisShard(s.guildId));
+	console.log(
+		`Sending monthly update to ${serverData.length} servers on shard ${
+			client.shard ? client.shard.ids.join(',') : 'n/a'
+		}`,
+	);
 	const sp = currentDT.split('-');
 	let currentMonth = parseInt(sp[1]) - 1;
 	let currentYear = parseInt(sp[0]);
