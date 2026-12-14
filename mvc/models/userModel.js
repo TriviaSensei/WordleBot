@@ -26,6 +26,11 @@ const userSchema = new mongoose.Schema({
 			completed: [],
 		},
 	},
+	//whether results pasted in one server are re-posted to the user's other servers
+	crosspost: {
+		type: Boolean,
+		default: true,
+	},
 });
 
 const Users = mongoose.model('Users', userSchema, 'users');

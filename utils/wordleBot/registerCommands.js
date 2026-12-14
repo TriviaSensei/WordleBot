@@ -45,7 +45,16 @@ const commands = [
 	{
 		name: 'xpost',
 		description:
-			'Set whether to crosspost to your results to other servers when you paste results',
+			'Set whether to crosspost your results to your other servers when you paste results',
+		options: [
+			{
+				name: 'enabled',
+				description:
+					'True to crosspost, false to stop. Leave blank to switch the current setting.',
+				type: ApplicationCommandOptionType.Boolean,
+				required: false,
+			},
+		],
 	},
 	{
 		name: 'delete',

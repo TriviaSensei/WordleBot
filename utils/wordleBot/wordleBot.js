@@ -804,6 +804,25 @@ client.on('interactionCreate', async (data) => {
 			content = `You are registered on the following servers:\n${serverData.join(
 				'\n',
 			)}`;
+		} else if (commandName.toLowerCase() === 'xpost') {
+			let usr = await Users.findOne({ userId: data.user.id });
+			if (!usr) usr = await updateUserData(data.user.id);
+			if (!usr?._id) {
+				content = 'Something went wrong - try again later';
+			} else {
+				//explicit true/false if given, otherwise switch the current setting
+				const requested = data.options.getBoolean('enabled');
+				const current = usr.crosspost !== false;
+				const enabled = requested === null ? !current : requested;
+				if (enabled !== current || usr.crosspost === undefined) {
+					usr.crosspost = enabled;
+					usr.markModified('crosspost');
+					await usr.save();
+				}
+				content = enabled
+					? `Crossposting is **on**. When you paste results, WordleBot will also post them in your other servers that track those games. Use \`/xpost enabled:False\` to turn it off.`
+					: `Crossposting is **off**. Your results will only be recorded in the server where you paste them. Use \`/xpost enabled:True\` to turn it back on.`;
+			}
 		} else {
 			//these commands all require admin to run them
 			const srvr = await Servers.findOne({ guildId: data.guildId });
@@ -1080,10 +1099,10 @@ const handleMessageCreate = async (msg) => {
 			});
 		}
 
-		//handle crossposting message if user is part of multiple servers
+		//handle crossposting message if user is part of multiple servers (unless they turned it off with /xpost)
 		const serversToRemove = [];
 
-		if (checkCorrectServer(srvr.guildId)) {
+		if (usr.crosspost !== false && checkCorrectServer(srvr.guildId)) {
 			usr.servers.forEach(async (s) => {
 				if (s._id.toString() !== srvr._id.toString()) {
 					try {
@@ -1264,7 +1283,8 @@ const handleMessageUpdate = async (oldMessage, newMessage) => {
 				}
 			}
 
-			if (successes.length > 0) {
+			//crosspost newly-added results, unless the user turned it off with /xpost
+			if (successes.length > 0 && usr.crosspost !== false) {
 				const serversToRemove = [];
 				await Promise.all(
 					usr.servers.map(async (s) => {

@@ -35,7 +35,55 @@ const manager = new ShardingManager('./utils/wordleBot/wordleBot.js', {
 manager.on('shardCreate', (shard) => {
 	console.log(`Launched shard ${shard.id}`);
 });
-manager.spawn();
+
+//if the bot can't start (e.g. Discord/Cloudflare is temporarily blocking this IP), try again later
+//instead of leaving the bot offline until the next manual restart
+const spawnRetryDefaultMs = 30 * 60 * 1000;
+const spawnRetryMaxMs = 24 * 60 * 60 * 1000;
+let spawnRetryTimeout = null;
+const spawnShards = async () => {
+	spawnRetryTimeout = null;
+	try {
+		await manager.spawn();
+	} catch (err) {
+		//once any shard exists, the manager respawns failed shards itself - don't spawn a second set
+		if (manager.shards.size > 0) {
+			console.log('Error while spawning shards:');
+			console.log(err);
+			return;
+		}
+		//when Discord refuses the shard-count request, discord.js throws the raw fetch Response
+		const isResponse =
+			typeof err?.status === 'number' && typeof err?.headers?.get === 'function';
+		const retryAfterSec = isResponse
+			? Number(err.headers.get('retry-after'))
+			: NaN;
+		const delay =
+			retryAfterSec > 0
+				? Math.min(retryAfterSec * 1000 + 60 * 1000, spawnRetryMaxMs)
+				: spawnRetryDefaultMs;
+
+		if (isResponse) {
+			const blocked =
+				err.status === 429 &&
+				(err.headers.get('content-type') || '').includes('text/html');
+			console.log(
+				`Could not start the bot: Discord API returned ${err.status} ${err.statusText} for ${err.url}${
+					blocked
+						? ' - Cloudflare is temporarily blocking requests from this IP address'
+						: ''
+				}${retryAfterSec > 0 ? ` (retry-after: ${retryAfterSec}s)` : ''}`,
+			);
+		} else {
+			console.log(`Could not start the bot: ${err?.message || err}`);
+		}
+		console.log(
+			`Retrying bot startup at ${new Date(Date.now() + delay).toISOString()}`,
+		);
+		spawnRetryTimeout = setTimeout(spawnShards, delay);
+	}
+};
+spawnShards();
 
 const path = require('path');
 
@@ -66,6 +114,7 @@ if (process.env.NODE_ENV === 'production') {
 const handleShutdown = async () => {
 	console.log('Shutting down.');
 	console.trace();
+	if (spawnRetryTimeout) clearTimeout(spawnRetryTimeout);
 	server.close(() => {
 		console.log('Process terminated.');
 	});
