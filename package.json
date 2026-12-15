@@ -5,7 +5,8 @@
 	"main": "server.js",
 	"scripts": {
 		"test": "echo \"Error: no test specified\" && exit 1",
-		"start:dev": "nodemon server.js -e js,pug,env"
+		"start:dev": "nodemon server.js -e js,pug,env",
+		"start": "node server.js"
 	},
 	"author": "Chuck Yu",
 	"license": "ISC",
@@ -26,5 +27,8 @@
 	},
 	"devDependencies": {
 		"nodemon": "^2.0.15"
+	},
+	"engines": {
+		"node": "24.x"
 	}
 }
