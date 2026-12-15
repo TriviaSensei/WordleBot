@@ -14,6 +14,8 @@ process.on('unhandledRejection', (reason, promise) => {
 dotenv.config({ path: './config.env' });
 const port = process.env.PORT || 3000;
 
+console.log(`NODE ENV: ${process.env.NODE_ENV}`);
+
 const databaseStr =
 	process.env.NODE_ENV === 'development'
 		? process.env.DATABASE_DEV
@@ -54,7 +56,8 @@ const spawnShards = async () => {
 		}
 		//when Discord refuses the shard-count request, discord.js throws the raw fetch Response
 		const isResponse =
-			typeof err?.status === 'number' && typeof err?.headers?.get === 'function';
+			typeof err?.status === 'number' &&
+			typeof err?.headers?.get === 'function';
 		const retryAfterSec = isResponse
 			? Number(err.headers.get('retry-after'))
 			: NaN;
