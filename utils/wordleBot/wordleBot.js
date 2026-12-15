@@ -793,17 +793,20 @@ client.on('interactionCreate', async (data) => {
 			const usr = await Users.findOne({ userId: data.user.id }).populate(
 				'servers',
 			);
+			//populated servers that no longer exist come back as null
+			const serverData = (usr?.servers || [])
+				.filter((s) => s)
+				.map((s) => s.name);
 			if (!usr) {
 				content =
-					'You are not registered as a player - please past a result to register yourself.';
-				return;
+					'You are not registered as a player - please paste a result to register yourself.';
+			} else if (serverData.length === 0) {
+				content = 'You are not registered on any servers yet.';
+			} else {
+				content = `You are registered on the following servers:\n${serverData.join(
+					'\n',
+				)}`;
 			}
-			const serverData = usr.servers.map((s) => {
-				return s.name;
-			});
-			content = `You are registered on the following servers:\n${serverData.join(
-				'\n',
-			)}`;
 		} else if (commandName.toLowerCase() === 'xpost') {
 			let usr = await Users.findOne({ userId: data.user.id });
 			if (!usr) usr = await updateUserData(data.user.id);
