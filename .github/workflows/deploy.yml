@@ -1,0 +1,89 @@
+name: Deploy to Elastic Beanstalk
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # manual re-deploy from the Actions tab
+
+permissions:
+  id-token: write # needed to assume the AWS role via OIDC
+  contents: read
+
+# Only one deploy at a time - a second one waits for the first to finish.
+# The bot must never run on two instances at once.
+concurrency:
+  group: eb-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      EB_APP: ${{ vars.EB_APP }}
+      EB_ENV: ${{ vars.EB_ENV }}
+      EB_BUCKET: ${{ vars.EB_BUCKET }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # Catch broken installs / syntax errors before they take the bot down
+      - name: Install and sanity check
+        run: |
+          npm ci --omit=dev
+          for f in server.js utils/*.js utils/wordleBot/*.js mvc/**/*.js; do
+            node --check "$f"
+          done
+        shell: bash
+
+      - name: Build bundle (committed files only - no node_modules or config.env)
+        run: |
+          VERSION="${GITHUB_SHA::7}-$(date -u +%Y%m%d%H%M%S)"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "DEPLOY_START=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+          git archive -o "deploy-$VERSION.zip" HEAD
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Upload and deploy
+        env:
+          # passed through env (not inlined) so commit messages can't inject shell
+          COMMIT_MSG: ${{ github.event.head_commit.message || 'manual deploy' }}
+        run: |
+          DESCRIPTION="$(printf '%s' "$COMMIT_MSG" | head -n1 | cut -c1-190)"
+          aws s3 cp "deploy-$VERSION.zip" "s3://$EB_BUCKET/wordlebot/deploy-$VERSION.zip"
+          aws elasticbeanstalk create-application-version \
+            --application-name "$EB_APP" \
+            --version-label "$VERSION" \
+            --description "$DESCRIPTION" \
+            --source-bundle S3Bucket="$EB_BUCKET",S3Key="wordlebot/deploy-$VERSION.zip"
+          aws elasticbeanstalk update-environment \
+            --environment-name "$EB_ENV" \
+            --version-label "$VERSION"
+          aws elasticbeanstalk wait environment-updated \
+            --environment-names "$EB_ENV"
+
+      # The wait above succeeds even when the deploy itself failed, so check events
+      - name: Verify deployment
+        run: |
+          ERRORS="$(aws elasticbeanstalk describe-events \
+            --environment-name "$EB_ENV" \
+            --start-time "$DEPLOY_START" \
+            --severity ERROR \
+            --query 'Events[].Message' --output text)"
+          aws elasticbeanstalk describe-environments \
+            --environment-names "$EB_ENV" \
+            --query 'Environments[0].[Status,Health,VersionLabel]' --output text
+          if [ -n "$ERRORS" ] && [ "$ERRORS" != "None" ]; then
+            echo "::error::Deployment reported errors:"
+            echo "$ERRORS"
+            exit 1
+          fi
